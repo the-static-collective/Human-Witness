@@ -11,7 +11,7 @@ export const ROUTE:readonly NodeId[]=[
   'mx13:09-choir-of-one','mx13:10-bone-orchard','mx13:11-oracl','mx13:12-ferryman',
   'mx13:13-misspeldd-maxhinal',
 ];
-export interface WorkerDeps {store:MeshStore;fetch:typeof fetch;now?:()=>Date}
+export interface WorkerDeps {store:MeshStore;fetch:typeof fetch;now?:()=>Date;pinnedEndpoint?:(node:NodeId)=>string|undefined}
 export interface WorkerResult {ok:boolean;crossingId:string;error?:string;destinationNodeId?:NodeId}
 
 export async function keyMaterial(record:StoredNodeKey,expectedNode?:NodeId):Promise<P256KeyMaterial>{
@@ -67,8 +67,8 @@ function assertPeerReceipt(peerFingerprint:string,receipt:any,dest:NodeId,crossi
       (disposition==='ADMIT'&&['mx13:01-witness','mx13:11-oracl','mx13:12-ferryman'].includes(dest))||receipt.pre_state_ref!==holdId ||receipt.extensions?.mx13?.stage!=='LOCAL_DISPOSITION')throw new Error('INVALID_REMOTE_DISPOSITION');
   }
 }
-export async function pumpOne(source:NodeId,deps:WorkerDeps):Promise<WorkerResult>{
-  const work=await deps.store.claimOutbox(source);
+export async function pumpOne(source:NodeId,deps:WorkerDeps,crossingId?:string):Promise<WorkerResult>{
+  const work=await deps.store.claimOutbox(source,crossingId);
   if(!work)return {ok:false,crossingId:'',error:'OUTBOX_EMPTY'};
   if(work.state!=='PENDING')return {ok:false,crossingId:work.crossingId,error:'OUTBOX_NOT_PENDING'};
   try{
@@ -79,7 +79,9 @@ export async function pumpOne(source:NodeId,deps:WorkerDeps):Promise<WorkerResul
     const peer=await deps.store.loadPeer(dest);
     if(!peer?.active)throw new Error('UNKNOWN_DESTINATION');
     const expectedHost=nodeDefinition(dest).host;
-    const pinnedUrl=`https://${PINNED_PROJECT_REFS[expectedHost]}.supabase.co/functions/v1/mx13-ingress`;
+    const pinnedUrl=deps.pinnedEndpoint
+      ? deps.pinnedEndpoint(dest)
+      : `https://${PINNED_PROJECT_REFS[expectedHost]}.supabase.co/functions/v1/mx13-ingress`;
     if(peer.hostId!==expectedHost || peer.ingressUrl!==pinnedUrl)throw new Error('UNTRUSTED_PEER_ENDPOINT');
     const payload=await deps.store.getPayload(source,work.payloadAddress);
     if(!payload)throw new Error('SOURCE_PAYLOAD_NOT_IN_CUSTODY');
