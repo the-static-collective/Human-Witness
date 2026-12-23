@@ -8,6 +8,7 @@ import {checkPin,enrollPinnedPeer,pinnedStore} from './peers.ts';
 import type {PeerPin} from './peers.ts';
 import {ensurePilotIdentity,enqueueProbe,scopedStore} from './node.ts';
 import {createPrivateIngress} from './server.ts';
+import {enqueueArkEvidence,verifyArkSnapshot} from './ark.ts';
 
 function env(k:string) { const v=process.env[k]; if(!v)throw Error('MISSING_'+k); return v; }
 function json(file:string) { return JSON.parse(readFileSync(file,'utf8')); }
@@ -22,6 +23,10 @@ async function main(){
     const report=await verifyHopHistories(expected,source,destination,[],
       Object.fromEntries(pins.map((pin:PeerPin)=>[pin.nodeId,pin.fingerprint])));
     out(report);return;
+  }
+  if(command==='ark-verify'){
+    if(!node)throw Error('ARK_MANIFEST_REQUIRED');
+    out(await verifyArkSnapshot(node));return;
   }
   if(!isNodeId(node))throw Error('UNKNOWN_LOCAL_NODE');
   if(command==='schema'){process.stdout.write(pilotSchema(node));return;}
@@ -60,6 +65,12 @@ async function main(){
       process.once('SIGINT',stop);
       await once(server,'close');
       return;
+    }
+    if(command==='ark-queue'){
+      if(node!=='mx13:01-witness'||pin.nodeId!=='mx13:02-gate')throw Error('ARK_PILOT_DIRECTION_ONLY');
+      if(!argument)throw Error('ARK_MANIFEST_REQUIRED');
+      if(!await store.loadPeer(pin.nodeId))throw Error('PEER_NOT_ENROLLED');
+      out(await enqueueArkEvidence(store,node,pin.nodeId,argument));return;
     }
     if(command==='queue'){
       if(node!=='mx13:01-witness'||pin.nodeId!=='mx13:02-gate') throw Error('PILOT_DIRECTION_ONLY');
